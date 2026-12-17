@@ -1,0 +1,138 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum userType {
+  ADMIN
+  STAFF
+}
+
+enum statusType {
+  DRAFT
+  ORDERED
+  RECEIVED
+  PARTIALLY_RECEIVED
+  CANCELLED
+}
+
+enum productTransferType {
+  IN
+  OUT
+}
+
+enum referenceType {
+  PURCHASE
+  SALE
+  RETURN
+}
+
+model User {
+  id        Int      @id @default(autoincrement())
+  name      String
+  email     String   @unique
+  password  String
+  role      userType
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+}
+
+model Customer {
+  id        Int      @id @default(autoincrement())
+  name      String
+  email     String?
+  phone     String?
+  address   String?
+  createdAt DateTime @default(now())
+}
+
+model Supplier {
+  id Int @id @default(autoincrement())
+  name String?
+  contact String
+  address String
+
+  purchases Purchase[]
+}
+
+model Purchase {
+  id Int @id @default(autoincrement())
+  supplierId Int
+  Invoice String @unique
+  status statusType @default(DRAFT)
+
+  supplier Supplier @relation(fields:[supplierId], references: [id])
+
+  purchaseItems PurchaseItem[]
+  inventoryTransactions InventoryTransaction[]
+}
+
+model Product {
+  id Int @id @default(autoincrement())
+  name String
+  SKU String @unique
+  brandId Int
+  categoryId Int
+  createdAt DateTime @default(now())
+
+  purchaseItems PurchaseItem[]
+  category Category @relation(fields:[categoryId], references: [id])
+  brand Brand @relation(fields:[brandId], references: [id])
+
+  inventory Inventory?
+  inventoryTransactions InventoryTransaction[]
+}
+
+model PurchaseItem {
+  id Int @id @default(autoincrement())
+  purchaseId Int
+  productId Int
+  quantity Int
+  unitcost Decimal
+  receivedQuantity Int @default(0)
+
+  purchase Purchase @relation(fields:[purchaseId], references: [id])
+
+  product Product @relation(fields:[productId], references: [id])
+}
+
+model Brand {
+  id Int @id @default(autoincrement())
+  name String
+  products Product[]
+}
+
+model Category {
+  id Int @id @default(autoincrement())
+  name String
+  products Product[]
+}
+
+model Inventory {
+  id Int @id @default(autoincrement())
+  productId Int @unique
+  currentStock Int @default(0)
+  updatedAt DateTime @updatedAt
+
+  product Product @relation(fields:[productId], references: [id])
+}
+
+model InventoryTransaction {
+  id Int @id @default(autoincrement())
+  productId Int
+  type productTransferType
+  quantityChange Int
+  reference referenceType
+  referenceId Int
+  createdAt DateTime @default(now())
+
+  product Product @relation(fields:[productId], references: [id])
+  purchase Purchase @relation(fields:[referenceId], references: [id])
+}
+
+
+
+
