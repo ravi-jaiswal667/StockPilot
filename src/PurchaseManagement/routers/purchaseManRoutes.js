@@ -24,7 +24,7 @@ router.post("/create/purchaseItem/:purchaseId", authMiddleware, adminMiddleware,
 
 router.patch("/purchase/:purchaseItemId/items/:productId", authMiddleware, adminMiddleware, updatePurchaseItem);
 
-router.delete("/purchase/:purchaseItemId/items/:productId", authMiddleware, adminMiddleware, removePurchaseItem);
+router.delete("/purchase/items/delete", authMiddleware, adminMiddleware, removePurchaseItem);
 
 
 module.exports = router;

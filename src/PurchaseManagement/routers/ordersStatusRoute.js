@@ -9,5 +9,4 @@ router.patch("/order/confirm/:id", authMiddleware, adminMiddleware, confirmOrder
 router.post("/order/completePurchase/:id", authMiddleware, adminMiddleware, purchaseAndInventoryTransactions);
 
 
-
 module.exports = router;

@@ -64,15 +64,13 @@ const fetchPurchaseAndSupplier = async (req, res) => {
 
 const generatePurchase = async (req, res) => {
     try {
+        const { supplierId, Invoice } = req.body;
         const purchase = await prisma.purchase.create({
             data: {
-                supplierId: 1,
-                Invoice: "INV10",
-                totalamount: 2250000,
-                status: "DRAFT"
+                supplierId, Invoice
             }
         });
-        res.status(201).json({
+        return res.status(201).json({
             success: true,
             purchase
         })
@@ -91,7 +89,7 @@ const assignCategory = async (req, res) => {
         const category = await prisma.category.create({
             data: { name }
         });
-        res.status(201).json({
+        return res.status(201).json({
             success: true,
             category
         })
@@ -111,7 +109,7 @@ const assignBrand = async (req, res) => {
         const brand = await prisma.brand.create({
             data: { name }
         });
-        res.status(201).json({
+        return res.status(201).json({
             success: true,
             brand
         })
@@ -131,7 +129,7 @@ const createNewProduct = async (req, res) => {
         const product = await prisma.product.create({
             data: { name, SKU, brandId, categoryId }
         });
-        res.status(201).json({
+        return res.status(201).json({
             success: true,
             product: product
         })
@@ -149,6 +147,15 @@ const createPurchaseItem = async (req, res) => {
     try {
         const purchaseId = Number(req.params.purchaseId);
         const { productId, quantity, unitcost } = req.body;
+        const product = await prisma.product.findUnique({
+            where: { id: productId }
+        })
+        if (!product) {
+            return res.status(400).json({
+                success: false,
+                message: `Product with productId ${productId} is not available on the shop!!`
+            })
+        }
         const purchaseItem = await prisma.purchaseItem.create({
             data: { purchaseId, productId, quantity, unitcost }
         });
@@ -194,7 +201,7 @@ const updatePurchaseItem = async (req, res) => {
 
 const removePurchaseItem = async (req, res) => {
     try {
-        const { purchaseItemId, productId } = req.params;
+        const { purchaseItemId, productId } = req.body;
         const removePurchaseItem = await prisma.purchaseItem.delete({
             where: {
                 id: Number(purchaseItemId),

@@ -4,12 +4,18 @@ const app = express();
 const userRoute = require("./users/routes/userRoutes");
 const purChaseRoute = require("./PurchaseManagement/routers/purchaseManRoutes");
 const ordersStatusRoute = require("./PurchaseManagement/routers/ordersStatusRoute");
+const sellRoute = require("./SalesManagement/routes/saleManRoutes");
+const sellStatusRoute = require("./SalesManagement/routes/saleStatusRoute");
+const paymentRoutes = require("./paymentmanagement/routes/paymentRoutes");
 const PORT = process.env.PORT || 3000;
 app.use(express.json());
 
 app.use('/api', userRoute);
 app.use('/api', purChaseRoute);
 app.use('/api', ordersStatusRoute);
+app.use("/api", sellRoute);
+app.use("/api", sellStatusRoute);
+app.use("/api", paymentRoutes);
 
 app.listen(PORT, () => {
     console.log(`Server is listening on PORT ${PORT}`);

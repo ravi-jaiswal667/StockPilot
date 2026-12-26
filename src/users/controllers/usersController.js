@@ -62,6 +62,25 @@ const logInUser = async (req, res) => {
     }
 }
 
+const registerCustomer = async (req, res) => {
+    try {
+        const { name, phone, address } = req.body;
+        const customer = await prisma.customer.create({
+            data: { name, phone, address }
+        });
+        res.status(201).json({
+            success: true,
+            customer: customer
+        })
+    }
+    catch (err) {
+        console.error(`Error while registering customer, ${err}`);
+        res.status(400).json({
+            success: false,
+            err: err
+        })
+    }
+}
 
-module.exports = { registerUser, logInUser };
+module.exports = { registerUser, logInUser, registerCustomer };
 

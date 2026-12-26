@@ -7,7 +7,7 @@ const confirmOrder = async (req, res) => {
         const { status } = req.body;
         const purchaseOrder = await prisma.purchase.update({
             where: { id },
-            data: { status }
+            data: { status: status }
         })
         res.status(201).json({
             success: true,
@@ -25,84 +25,128 @@ const confirmOrder = async (req, res) => {
 
 //2. TRANSACTION -> purchase -> count -> InventoryUpdation
 const purchaseAndInventoryTransactions = async (req, res) => {
-    const purchaseId = Number(req.params.id);
-    const { items } = req.body;
-    // Fetch All the purchaseItems reletaed to that purchase with unique id "purchaseId"
-    const result = await prisma.$transaction(async (tx) => {
-        const receivePurchaseItems = await tx.purchase.findUnique({
-            where: { id: purchaseId },
-            include: { purchaseItems: true }
+    try {
+        const purchaseId = Number(req.params.id);
+        const { shopItems } = req.body;
+        // Validate request body
+        if (!Number.isInteger(purchaseId) || purchaseId <= 0) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid purchase ID"
+            });
+        }
+
+        if (!Array.isArray(shopItems) || shopItems.length === 0) {
+            return res.status(400).json({
+                success: false,
+                message: "Please provide received purchase items"
+            });
+        }
+        // Fetch All the purchaseItems reletaed to that purchase with unique id "purchaseId"
+        const result = await prisma.$transaction(async (tx) => {
+            const receivePurchaseItems = await tx.purchase.findUnique({
+                where: { id: purchaseId },
+                include: { purchaseItems: true }
+            });
+            if (!receivePurchaseItems) {
+                throw new Error(`We have no purchase Item in this purchase with purchase Id as ${purchaseId}`)
+            }
+            // 2. Check purchase status
+            if (receivePurchaseItems.status !== "ORDERED" && receivePurchaseItems.status !== "PARTIALLY_RECEIVED") {
+                throw new Error("Only confirmed or partially received purchases can be received");
+            }
+            // validate duplicate items
+            const receivedItems = shopItems.map(item => Number(item.purchaseItemId));
+            if (new Set(receivedItems).size !== receivedItems.length) {
+                throw new Error("Duplicate items found in the purchase!!");
+            }
+
+            // Compare with them with the purchaseItems counted and submitted on the frontend by the shop staff
+            const purchaseItems = receivePurchaseItems.purchaseItems;
+            for (const item of shopItems) {
+                const id = item.purchaseItemId;
+                const purchaseItem = purchaseItems.find(pItem => id === Number(pItem.id));
+
+                if (!purchaseItem) {
+                    throw new Error(`ShopItem with id ${id} does not belongs to this purchase!!`);
+                }
+
+                const newReceiveQuantity = item.receivedNow + purchaseItem.receivedQuantity;
+                if (newReceiveQuantity > purchaseItem.quantity) {
+                    throw new Error(`Recieved extra items ${newReceiveQuantity} than ordered ${purchaseItem.quantity}`);
+                }
+
+                // Update PurchaseItem
+                await tx.purchaseItem.update({
+                    where: {
+                        id: purchaseItem.id
+                    },
+                    data: {
+                        receivedQuantity: newReceiveQuantity
+                    }
+                });
+
+                // I can create its inventoryTransaction record
+                await tx.inventoryTransaction.create({
+                    data: {
+                        productId: purchaseItem.productId,
+                        type: "IN",
+                        quantityChange: item.receivedNow,
+                        reference: "PURCHASE",
+                        purchaseId: purchaseId
+                    }
+                })
+
+                // Update the Inventory or create if not exits -> "upsert"
+                await tx.inventory.upsert({
+                    where: { productId: purchaseItem.productId },
+                    create: {
+                        productId: purchaseItem.productId,
+                        currentStock: item.receivedNow
+                    },
+                    update: {
+                        currentStock: { increment: item.receivedNow }
+                    }
+                })
+            };
+
+            // Fetch updatedItems
+            const updatedPurchaseItems = await tx.purchaseItem.findMany({
+                where: { purchaseId: purchaseId }
+            })
+            // change the purchase status
+            const allReceived = updatedPurchaseItems.every(item => item.receivedQuantity === item.quantity);
+
+            const anyReceived = updatedPurchaseItems.some(item => item.receivedQuantity > 0);
+            let newStatus = "ORDERED";
+            if (allReceived) {
+                newStatus = "RECEIVED"
+            }
+            else if (anyReceived) {
+                newStatus = "PARTIALLY_RECEIVED"
+            }
+            const updatedPurchase = tx.purchase.update({
+                where: { id: purchaseId },
+                data: { status: newStatus },
+                include: { purchaseItems: true }
+            });
+            return updatedPurchase;
         });
-        if (!receivePurchaseItems) {
-            throw error(`No purchaseItems in this purchase that has id as ${purchaseId}!!`);
-        }
-        if (!items) {
-            throw error(`No Item delievered on the Shop in this purchase that has id as ${purchaseId}!!`);
-        }
-        // console.log("receivePurchaseItems.purchaseItems", receivePurchaseItems.purchaseItems);
 
-        // Compare with them with the purchaseItems counted and submitted on the frontend by the shop staff
-        let flag = false;
-        for (const item of receivePurchaseItems.purchaseItems) {
-            const id = item.id;
-            let updateReceivedQuantity;
-            let notReceived = true;
-            for (const shopItem of items) {
-                if (shopItem.purchaseItemId === id) {
-                    // calculate the receivedProduct till now
-                    const receivedProductsTillnow = shopItem.receivedNow + item.receivedQuantity;
-                    if (receivedProductsTillnow < item.quantity) flag = true;
-                    // Update in purchaseItem Actual model as well
-                    updateReceivedQuantity = await tx.purchaseItem.update({
-                        where: { id: id },
-                        data: { receivedQuantity: receivedProductsTillnow }
-                    })
-                    notReceived = false;
-                    break;
-                }
-            }
-            if (notReceived) flag = true;
-        }
-        // If any purchaseItem left of with less quantity than ordered -> status:"partial" else status->"received"
-        if (flag) {
-            const changePurchaseStatus = await tx.purchase.update({
-                where: { id: purchaseId },
-                data: { status: PARTIALLY_RECEIVED }
-            })
-        }
-        else if (flag === false) {
-            const changePurchaseStatus = await prisma.purchase.update({
-                where: { id: purchaseId },
-                data: { status: RECEIVED }
-            })
-        }
+        // Transaction completed successfully
+        return res.status(200).json({
+            success: true,
+            message: "Purchase receiving completed successfully",
+            data: result
+        });
 
-        // Now create the Inventory Transaction records 
-        for (const item of receivePurchaseItems.purchaseItems) {
-            const id = item.id;
-            for (const shopItem of items) {
-                if (shopItem.purchaseItemId === id) {
-                    // Now create the inventory Transaction for that purchaseItem
-                    const inventoryTransaction = await tx.inventoryTransaction.create({
-                        data: {
-                            productId: item.productId,
-                            type: IN,
-                            quantityChange: shopItem.receivedNow,
-                            reference: PURCHASE,
-                            referenceId: purchaseId
-                        }
-                    })
-                    const inventoryUpdate = await tx.inventory.update({
-
-                        data: {
-                            productId: item.productId,
-                            currentStock: inventory.currentStock + items.receivedNow
-                        }
-                    })
-                }
-            }
-        }
-    });
-}
+    } catch (err) {
+        console.log("Error in purchaseAndInventoryTransactions", err);
+        return res.status(400).json({
+            success: false,
+            message: err.message
+        });
+    }
+};
 
 module.exports = { confirmOrder, purchaseAndInventoryTransactions };
