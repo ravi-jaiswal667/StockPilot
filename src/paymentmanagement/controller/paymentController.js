@@ -102,7 +102,6 @@ const getPaymentHistory = async (req, res) => {
 
     } catch (err) {
         console.error("Error while getting payment history:", err);
-
         return res.status(500).json({
             success: false,
             message: "Error while getting payment history"
@@ -124,7 +123,6 @@ const getAllPayments = async (req, res) => {
 
     } catch (err) {
         console.error("Error while getting all payments:", err);
-
         return res.status(500).json({
             success: false,
             message: "Error while getting all payments"

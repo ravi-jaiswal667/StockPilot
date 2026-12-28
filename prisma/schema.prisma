@@ -38,6 +38,7 @@ model User {
   role      userType
   isActive  Boolean  @default(true)
   createdAt DateTime @default(now())
+  serviceRequests ServiceRequest[]
 }
 
 model Customer {
@@ -49,6 +50,9 @@ model Customer {
   createdAt DateTime @default(now())
 
   sales Sale[]
+  customerCreditTransactions CustomerCreditTransaction[]
+  productSerials ProductSerial[]
+  serviceRequests ServiceRequest[]
 }
 
 model Supplier {
@@ -87,6 +91,7 @@ model Product {
 
   inventory             Inventory?
   inventoryTransactions InventoryTransaction[]
+  productSerials ProductSerial[]
 }
 
 model PurchaseItem {
@@ -175,6 +180,7 @@ model SaleItem {
   sale    Sale    @relation(fields: [saleId], references: [id])
   product Product @relation(fields: [productId], references: [id])
   saleReturns SaleReturn[]
+  productSerials ProductSerial[]
 }
 
 enum paymentMethodType {
@@ -229,17 +235,76 @@ model SaleReturn {
 
   sale Sale @relation(fields: [saleId], references: [id])
   saleItem SaleItem @relation(fields: [saleItemId], references: [id])
+  creditTransaction CustomerCreditTransaction?
 }
 
 enum customerCreditAmountType {
-  
+  CREDIT
+  DEBIT
 }
 
 model CustomerCreditTransaction {
-  id Int @id @default(autoincrement())
-  customerId Int
-  saleId Int?
-  saleItemId Int?
+  id                  Int @id @default(autoincrement())
+  customerId          Int
+  saleId              Int?
+  saleItemId          Int?
+  saleReturnId        Int? @unique
   customerCreditAmount Decimal @db.Decimal(10, 2)
-  type customerCreditAmountType
+  type                customerCreditAmountType
+  description         String?
+  createdAt           DateTime @default(now())
+
+  customer  Customer   @relation(fields: [customerId], references: [id])
+  saleReturn SaleReturn? @relation(fields: [saleReturnId], references: [id])
+}
+
+model ProductSerial {
+  id Int @id @default(autoincrement())
+  productId Int
+  serialNumber String @unique
+  customerId Int?
+  saleItemId Int?
+  warrantyStart DateTime?
+  warrantyEnd DateTime?
+  status  String   @default("IN_STOCK")
+  createdAt  DateTime @default(now())
+
+  product  Product  @relation(fields: [productId], references: [id])
+  customer Customer? @relation(fields: [customerId], references: [id])
+  saleItem   SaleItem? @relation(fields: [saleItemId], references: [id])
+  serviceRequests ServiceRequest[]
+}
+
+enum serviceStatusType {
+  REQUESTED
+  APPROVED
+  IN_REPAIR
+  WAITING_FOR_PARTS
+  REPAIRED
+  COMPLETED
+  REJECTED
+}
+
+enum warrantyClaimStatusType {
+  NOT_CLAIMED
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model ServiceRequest {
+  id Int @id @default(autoincrement())
+  productSerialNumberId Int
+  customerId Int
+  createdBy Int
+  issueDescription String
+  requestDate DateTime?
+  serviceStatus serviceStatusType
+  warrantyClaim warrantyClaimStatusType @default(NOT_CLAIMED)
+  estimatedCost Decimal? @db.Decimal(10, 2)
+  actualCost Decimal? @db.Decimal(10, 2)
+
+  productSerial ProductSerial @relation(fields: [productSerialNumberId], references: [id])
+  customer Customer @relation(fields: [customerId], references: [id])
+  staff User @relation(fields: [createdBy], references: [id])
 }
