@@ -60,6 +60,15 @@ const purchaseAndInventoryTransactions = async (req, res) => {
             if (new Set(receivedItems).size !== receivedItems.length) {
                 throw new Error("Duplicate items found in the purchase!!");
             }
+            // validate received Products quantity equals serialItems size
+            const receivedItemsEqualsSerialNumbers = shopItems.every(item => Number(item.receivedNow) === item.serialNumbers.length);
+            if (!receivedItemsEqualsSerialNumbers) {
+                throw new Error("Serial Number is not assigned for each received items!!");
+            }
+            // validate serialNumbers Array inside shopItems
+            if (!Array.isArray(shopItems.serialNumber)) {
+                throw new Error("serialNumbers must be an Array!!");
+            }
 
             // Compare with them with the purchaseItems counted and submitted on the frontend by the shop staff
             const purchaseItems = receivePurchaseItems.purchaseItems;
@@ -70,8 +79,21 @@ const purchaseAndInventoryTransactions = async (req, res) => {
                 if (!purchaseItem) {
                     throw new Error(`ShopItem with id ${id} does not belongs to this purchase!!`);
                 }
+                const receivedNow = Number(item.receivedNow);
+                if (!Number.isInteger(receivedNow) || receivedNow <= 0) {
+                    throw new Error("Invalid received quantity");
+                }
 
-                const newReceiveQuantity = item.receivedNow + purchaseItem.receivedQuantity;
+                // Check such that each serial Number is assigned for each received item or not
+                if (receivedNow !== item.serialNumbers.length) {
+                    throw new Error("Assigned serial number to each received product!!");
+                }
+                // Also check for duplicated serialNumbers
+                if (new Set(item.serialNumbers).size !== item.serialNumbers.length) {
+                    throw new Error(`We have dupliacte serial numbers in purchase Item with id ${id}`)
+                }
+                // 
+                const newReceiveQuantity = receivedNow + purchaseItem.receivedQuantity;
                 if (newReceiveQuantity > purchaseItem.quantity) {
                     throw new Error(`Recieved extra items ${newReceiveQuantity} than ordered ${purchaseItem.quantity}`);
                 }
@@ -108,6 +130,16 @@ const purchaseAndInventoryTransactions = async (req, res) => {
                         currentStock: { increment: item.receivedNow }
                     }
                 })
+
+                // Mark the product serial number for each received product in a purchaseItem
+                const productSerial = await tx.productSerial.createMany({
+                    data: item.serialNumbers.map(serialNumber => ({
+                        productId: purchaseItem.productId,
+                        purchaseItemId: id,
+                        serialNumber,
+                        status: "IN_STOCK"
+                    }))
+                });
             };
 
             // Fetch updatedItems
@@ -130,6 +162,7 @@ const purchaseAndInventoryTransactions = async (req, res) => {
                 data: { status: newStatus },
                 include: { purchaseItems: true }
             });
+
             return updatedPurchase;
         });
 
@@ -150,3 +183,4 @@ const purchaseAndInventoryTransactions = async (req, res) => {
 };
 
 module.exports = { confirmOrder, purchaseAndInventoryTransactions };
+

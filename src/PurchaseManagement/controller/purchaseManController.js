@@ -147,6 +147,13 @@ const createPurchaseItem = async (req, res) => {
     try {
         const purchaseId = Number(req.params.purchaseId);
         const { productId, quantity, unitcost } = req.body;
+        if (!Number.isInteger(productId) || !Number.isInteger(quantity) || quantity <= 0 ||
+            unitcost === undefined || Number(unitcost) < 0) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid purchase item details"
+            });
+        }
         const product = await prisma.product.findUnique({
             where: { id: productId }
         })
@@ -155,6 +162,17 @@ const createPurchaseItem = async (req, res) => {
                 success: false,
                 message: `Product with productId ${productId} is not available on the shop!!`
             })
+        }
+        const purchase = await prisma.purchase.findUnique({
+            where: { id: purchaseId }
+        });
+
+        if (!purchase) {
+            throw new Error("Purchase not found");
+        }
+
+        if (purchase.status !== "DRAFT") {
+            throw new Error("Purchase items can only be added to DRAFT purchases");
         }
         const purchaseItem = await prisma.purchaseItem.create({
             data: { purchaseId, productId, quantity, unitcost }

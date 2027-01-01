@@ -79,22 +79,35 @@ const handleOrderDelivery = async (req, res) => {
                 message: "Delivery items are required"
             });
         }
-        // Create delivery Map
-        const delivery = new Map();
-        for (const item of items) {
-            const saleItemId = Number(item.saleItemId);
-            const quantity = Number(item.deliveredQuantity);
-            if (!Number.isInteger(saleItemId) ||
-                !Number.isInteger(quantity) || quantity <= 0) {
-                throw new Error("Invalid delivery item");
-            }
-            const previous = delivery.get(saleItemId) || 0;
-            delivery.set(saleItemId, previous + quantity);
-        }
         const result = await prisma.$transaction(async (tx) => {
+            // Create delivery Map
+            const delivery = new Map();
+            for (const item of items) {
+                const saleItemId = Number(item.saleItemId);
+                const quantity = Number(item.deliveredQuantity);
+                const serialNumbers = item.serialNumbers;
+                if (!Number.isInteger(saleItemId) ||
+                    !Number.isInteger(quantity) || quantity <= 0) {
+                    throw new Error("Invalid delivery item");
+                }
+                if (!Array.isArray(serialNumbers) || serialNumbers.length !== quantity) {
+                    throw new Error("Invalid serialNumbers or serialNumbers lesser than quantity!!");
+                }
+                const previous = delivery.get(saleItemId) || {
+                    quantity: 0,
+                    serialNumbers: []
+                };
+                delivery.set(saleItemId, {
+                    quantity: previous.quantity + quantity,
+                    serialNumbers: [...previous.serialNumbers, ...serialNumbers]
+                }
+                );
+            }
             const sale = await tx.sale.findUnique({
                 where: { id },
-                include: { saleItems: true }
+                include: {
+                    saleItems: true
+                }
             });
             if (!sale) {
                 throw new Error("Sale not found");
@@ -114,8 +127,10 @@ const handleOrderDelivery = async (req, res) => {
             }
             for (const item of saleItems) {
                 const saleItemId = item.id;
-                const deliveredQuantity = delivery.get(saleItemId) || 0;
-                if (deliveredQuantity === 0) continue;
+                const deliveredData = delivery.get(saleItemId);
+                if (!deliveredData) continue;
+                const deliveredQuantity = deliveredData.quantity;
+                const newSerialNumbers = deliveredData.serialNumbers;
                 const remainingQuantity = item.quantity - item.deliveredQuantity;
                 if (deliveredQuantity > remainingQuantity) {
                     throw new Error(`Delivered ${deliveredQuantity - remainingQuantity} more products than requested for saleItem with id ${saleItemId}!!`);
@@ -144,11 +159,61 @@ const handleOrderDelivery = async (req, res) => {
                     where: { id: saleItemId },
                     data: { deliveredQuantity: { increment: deliveredQuantity } }
                 })
+                // 1. Check serial numbers are unique
+                if (new Set(newSerialNumbers).size !== newSerialNumbers.length) {
+                    throw new Error("Duplicate serial numbers entered by staff");
+                }
+
+                // 2. Check serial count matches delivery quantity
+                if (newSerialNumbers.length !== deliveredQuantity) {
+                    throw new Error("Serial number count must match delivered quantity");
+                }
+
+                // 3. Fetch available serial numbers
+                const productSerialsOfCurrentSaleItem = await tx.productSerial.findMany({
+                    where: {
+                        serialNumber: {
+                            in: newSerialNumbers
+                        },
+                        productId: item.productId,
+                        status: "IN_STOCK",
+                        saleItemId: null
+                    }
+                });
+                console.log("productSerialsOfCurrentSaleItem", productSerialsOfCurrentSaleItem)
+                // 4. Verify all requested serial numbers are available
+                if (productSerialsOfCurrentSaleItem.length !== newSerialNumbers.length) {
+                    throw new Error(
+                        "Some serial numbers are invalid, unavailable, or belong to another product"
+                    );
+                }
+
+                // Update the productSerial for each saleItem from "items" object
+                const product = await tx.product.findUnique({
+                    where: { id: item.productId }
+                })
+                const warrantyStart = new Date();
+                const warrantyEnd = new Date(warrantyStart);
+                warrantyEnd.setMonth(warrantyEnd.getMonth() + product.warrantyDurationMonths)
+                const productSerial = await tx.productSerial.updateMany({
+                    where: {
+                        id: {
+                            in: productSerialsOfCurrentSaleItem.map(serial => serial.id)
+                        }
+                    },
+                    data: {
+                        customerId: sale.customerId,
+                        saleItemId: saleItemId,
+                        warrantyStart: warrantyStart,
+                        warrantyEnd: warrantyEnd,
+                        status: "SOLD"
+                    }
+                })
             }
             // Now change the sale status
             const allSaleItems = await tx.saleItem.findMany({
                 where: { saleId: id }
-            })
+            });
             const allDelivered = allSaleItems.every(item => item.deliveredQuantity >= item.quantity);
             const updatedSale = await tx.sale.update({
                 where: { id },
@@ -157,6 +222,7 @@ const handleOrderDelivery = async (req, res) => {
                 },
                 include: { saleItems: true }
             })
+
             return updatedSale;
         });
         return res.status(200).json({
@@ -173,5 +239,5 @@ const handleOrderDelivery = async (req, res) => {
     }
 }
 
-
 module.exports = { confirmSaleStatus, handleOrderDelivery };
+
